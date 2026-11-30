@@ -974,7 +974,8 @@ impl SerializedFile {
         })
     }
 
-    fn get_serialized_type(&self, type_id: i32) -> Option<&TypeTreeNode> {
+    /// The embedded type tree for the given type_id.
+    pub fn get_embedded_typetree(&self, type_id: i32) -> Option<&TypeTreeNode> {
         if self.m_Header.m_Version >= SerializedFileFormatVersion::REFACTORED_CLASS_ID.bits()
             && let Some(ty) = &self.m_Types[type_id as usize].m_Type
         {
@@ -1035,7 +1036,7 @@ impl SerializedFile {
         class_id: ClassId,
         tpk: &'a impl TypeTreeProvider,
     ) -> Result<Cow<'a, TypeTreeNode>> {
-        match self.get_serialized_type(type_id) {
+        match self.get_embedded_typetree(type_id) {
             Some(value) => Ok(Cow::Borrowed(value)),
             None => tpk
                 .get_typetree_node(class_id, self.unity_version()?)
