@@ -44,3 +44,41 @@ fn entries_read_alike_stored_raw_and_compressed() {
         }
     }
 }
+
+#[test]
+fn entry_ranges_read_like_slices_of_the_entry() {
+    let a: Vec<u8> = (0..300_000u32).map(|i| (i * 7) as u8).collect();
+    let files = vec![("a", a.clone()), ("b", vec![1, 2, 3])];
+    // within the first block, across a block boundary, the tail, and empty
+    let ranges = [10..20, 100_000..200_000, 299_990..300_000, 5..5];
+    for (compression, borrowed) in [(CompressionType::None, true), (CompressionType::Lz4, false)] {
+        let data = archive(compression, &files);
+        let reader = BundleFileReader::from_reader(
+            Cursor::new(data.as_slice()),
+            &ExtractionConfig::default(),
+        )
+        .unwrap();
+        let entry = reader.file("a").unwrap();
+        for range in ranges.clone() {
+            let read = reader.read_entry_range(entry, range.clone()).unwrap();
+            assert_eq!(
+                read.as_ref(),
+                &a[range.clone()],
+                "{range:?} {compression:?}"
+            );
+            assert_eq!(
+                matches!(read, Cow::Borrowed(_)),
+                borrowed || range.is_empty(),
+                "{range:?} {compression:?}"
+            );
+        }
+
+        let error = reader
+            .read_entry_range(entry, 299_000..300_001)
+            .unwrap_err();
+        assert_eq!(
+            error.to_string(),
+            "range 299000..300001 outside the 300000 bytes of a"
+        );
+    }
+}

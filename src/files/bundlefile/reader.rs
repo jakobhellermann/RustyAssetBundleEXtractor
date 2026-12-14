@@ -6,6 +6,7 @@ use crate::files::bundlefile::{
 use crate::files::unityfile::FileEntry;
 use std::borrow::Cow;
 use std::io::{Cursor, Read, Seek, SeekFrom};
+use std::ops::Range;
 
 use super::ExtractionConfig;
 
@@ -217,17 +218,33 @@ impl<T: AsRef<[u8]>> BundleFileReader<Cursor<T>> {
     }
 
     pub fn read_entry(&self, entry: &FileEntry) -> Result<Cow<'_, [u8]>, std::io::Error> {
-        if entry.size == 0 {
+        self.read_entry_range(entry, 0..entry.size as usize)
+    }
+
+    pub fn read_entry_range(
+        &self,
+        entry: &FileEntry,
+        range: Range<usize>,
+    ) -> Result<Cow<'_, [u8]>, std::io::Error> {
+        if range.start > range.end || range.end > entry.size as usize {
+            return Err(std::io::Error::other(format!(
+                "range {range:?} outside the {} bytes of {}",
+                entry.size, entry.path
+            )));
+        }
+        if range.is_empty() {
             return Ok(Cow::Borrowed(&[]));
         }
+
+        let (offset, size) = (entry.offset as u64 + range.start as u64, range.len());
+        let end = offset + size as u64;
         let stream_end = self.block_starts[self.blocks.len()].uncompressed;
-        if entry.end() as u64 > stream_end {
+        if end > stream_end {
             return Err(std::io::Error::other("entry past the end of the blocks"));
         }
 
         let data = &self.reader.get_ref().as_ref()[self.data_offset as usize..];
-        let (offset, size) = (entry.offset as u64, entry.size as usize);
-        let blocks = self.first_block(offset)..=self.first_block(entry.end() as u64 - 1);
+        let blocks = self.first_block(offset)..=self.first_block(end - 1);
         let start = self.block_starts[*blocks.start()];
         let skip = (offset - start.uncompressed) as usize;
 
